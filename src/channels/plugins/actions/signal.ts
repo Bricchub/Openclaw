@@ -260,10 +260,11 @@ export const signalMessageActions: ChannelMessageActionAdapter = {
       });
 
       const pollAuthor =
-        readStringParam(params, "targetAuthorUuid") ??
-        readStringParam(params, "targetAuthor");
+        readStringParam(params, "targetAuthorUuid") ?? readStringParam(params, "targetAuthor");
       if (!pollAuthor) {
-        throw new Error("targetAuthor or targetAuthorUuid required for poll voting (poll creator's identifier).");
+        throw new Error(
+          "targetAuthor or targetAuthorUuid required for poll voting (poll creator's identifier).",
+        );
       }
 
       const pollOptions = params.pollOption ?? params.pollOptions;
