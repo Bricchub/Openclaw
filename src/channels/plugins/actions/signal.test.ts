@@ -202,7 +202,7 @@ describe("signalMessageActions", () => {
       params: {
         to: "+15551234567",
         messageId: "1234567890",
-        pollAuthor: "+15559999999",
+        targetAuthor: "+15559999999",
         pollOptions: [0, 2],
       },
       cfg,
@@ -232,7 +232,7 @@ describe("signalMessageActions", () => {
       params: {
         to: "group:abc123",
         messageId: "9876543210",
-        pollAuthor: "+15559999999",
+        targetAuthor: "+15559999999",
         pollOptions: [1],
       },
       cfg,
@@ -258,7 +258,7 @@ describe("signalMessageActions", () => {
         params: {
           to: "+15551234567",
           messageId: "1234567890",
-          pollAuthor: "+15559999999",
+          targetAuthor: "+15559999999",
           pollOptions: [0],
         },
         cfg,
@@ -278,7 +278,7 @@ describe("signalMessageActions", () => {
         params: {
           to: "+15551234567",
           messageId: "1234567890",
-          pollAuthor: "+15559999999",
+          targetAuthor: "+15559999999",
         },
         cfg,
         accountId: undefined,

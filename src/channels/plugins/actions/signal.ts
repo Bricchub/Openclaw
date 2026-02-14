@@ -259,10 +259,12 @@ export const signalMessageActions: ChannelMessageActionAdapter = {
         label: "messageId (poll timestamp)",
       });
 
-      const pollAuthor = readStringParam(params, "pollAuthor", {
-        required: true,
-        label: "pollAuthor (phone number or UUID)",
-      });
+      const pollAuthor =
+        readStringParam(params, "targetAuthorUuid") ??
+        readStringParam(params, "targetAuthor");
+      if (!pollAuthor) {
+        throw new Error("targetAuthor or targetAuthorUuid required for poll voting (poll creator's identifier).");
+      }
 
       const pollOptions = params.pollOptions;
       if (!Array.isArray(pollOptions) || pollOptions.length === 0) {

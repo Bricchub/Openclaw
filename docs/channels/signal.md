@@ -269,7 +269,7 @@ Config:
 **Poll vote requirements:**
 
 - `messageId`: poll timestamp (from the poll message).
-- `pollAuthor`: poll creator's E.164 or UUID.
+- `targetAuthor`: poll creator's E.164 or UUID.
 - `pollOption`: array of 0-indexed option numbers to vote for.
 
 **Poll close requirements:**
@@ -280,8 +280,8 @@ Config:
 Examples:
 
 ```
-message action=pollVote channel=signal target=+15551234567 messageId=1737630212345 pollAuthor=+15559999999 pollOption=[0,2]
-message action=pollVote channel=signal target=signal:group:<groupId> messageId=1737630212345 pollAuthor=uuid:<creator-uuid> pollOption=[1]
+message action=pollVote channel=signal target=+15551234567 messageId=1737630212345 targetAuthor=+15559999999 pollOption=[0,2]
+message action=pollVote channel=signal target=signal:group:<groupId> messageId=1737630212345 targetAuthor=uuid:<creator-uuid> pollOption=[1]
 message action=pollClose channel=signal target=+15551234567 messageId=1737630212345
 message action=pollClose channel=signal target=signal:group:<groupId> messageId=1737630212345
 ```
