@@ -97,7 +97,7 @@ describe("sendPollVoteSignal", () => {
         pollAuthor: "+15559999999",
         pollTimestamp: 1234567890,
         option: [0, 2],
-        voteCount: 0,
+        voteCount: 1,
         account: "+15550001111",
       }),
       expect.objectContaining({

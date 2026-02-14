@@ -312,7 +312,7 @@ export async function sendPollVoteSignal(
     pollAuthor: opts.pollAuthor,
     pollTimestamp: opts.pollTimestamp,
     option: opts.optionIndexes,
-    voteCount: opts.voteCount ?? 0,
+    voteCount: opts.voteCount ?? 1,
   };
   if (account) {
     params.account = account;
