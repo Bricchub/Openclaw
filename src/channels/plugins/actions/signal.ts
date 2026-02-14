@@ -2,6 +2,7 @@ import { createActionGate, jsonResult, readStringParam } from "../../../agents/t
 import { listEnabledSignalAccounts, resolveSignalAccount } from "../../../signal/accounts.js";
 import { resolveSignalReactionLevel } from "../../../signal/reaction-level.js";
 import { sendReactionSignal, removeReactionSignal } from "../../../signal/send-reactions.js";
+import { sendRemoteDeleteSignal } from "../../../signal/send.js";
 import type { ChannelMessageActionAdapter, ChannelMessageActionName } from "../types.js";
 
 const providerId = "signal";
@@ -84,6 +85,13 @@ export const signalMessageActions: ChannelMessageActionAdapter = {
     );
     if (reactionsEnabled) {
       actions.add("react");
+    }
+
+    const unsendEnabled = configuredAccounts.some((account) =>
+      createActionGate(account.config.actions)("unsend"),
+    );
+    if (unsendEnabled) {
+      actions.add("unsend");
     }
 
     return Array.from(actions);
@@ -171,6 +179,40 @@ export const signalMessageActions: ChannelMessageActionAdapter = {
         targetAuthor,
         targetAuthorUuid,
       });
+    }
+
+    if (action === "unsend") {
+      const actionConfig = resolveSignalAccount({ cfg, accountId }).config.actions;
+      const isActionEnabled = createActionGate(actionConfig);
+      if (!isActionEnabled("unsend")) {
+        throw new Error("Signal unsend is disabled via actions.unsend.");
+      }
+
+      const recipientRaw =
+        readStringParam(params, "recipient") ??
+        readStringParam(params, "to", {
+          required: true,
+          label: "recipient (UUID, phone number, or group)",
+        });
+      const target = resolveSignalReactionTarget(recipientRaw);
+      if (!target.recipient && !target.groupId) {
+        throw new Error("recipient or group required");
+      }
+
+      const messageId = readStringParam(params, "messageId", {
+        required: true,
+        label: "messageId (timestamp)",
+      });
+
+      const timestamp = parseInt(messageId, 10);
+      if (!Number.isFinite(timestamp)) {
+        throw new Error(`Invalid messageId: ${messageId}. Expected numeric timestamp.`);
+      }
+
+      await sendRemoteDeleteSignal(recipientRaw, timestamp, {
+        accountId: accountId ?? undefined,
+      });
+      return jsonResult({ ok: true, deleted: messageId });
     }
 
     throw new Error(`Action ${action} not supported for ${providerId}.`);
