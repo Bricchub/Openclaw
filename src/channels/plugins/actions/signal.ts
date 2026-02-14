@@ -266,7 +266,7 @@ export const signalMessageActions: ChannelMessageActionAdapter = {
         throw new Error("targetAuthor or targetAuthorUuid required for poll voting (poll creator's identifier).");
       }
 
-      const pollOptions = params.pollOptions;
+      const pollOptions = params.pollOption ?? params.pollOptions;
       if (!Array.isArray(pollOptions) || pollOptions.length === 0) {
         throw new Error("pollOptions (array of option indexes) is required");
       }
