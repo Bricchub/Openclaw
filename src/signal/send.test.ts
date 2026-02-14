@@ -96,7 +96,7 @@ describe("sendPollVoteSignal", () => {
         recipient: ["+15551234567"],
         pollAuthor: "+15559999999",
         pollTimestamp: 1234567890,
-        optionIndexes: [0, 2],
+        option: [0, 2],
         voteCount: 0,
         account: "+15550001111",
       }),
@@ -117,7 +117,7 @@ describe("sendPollVoteSignal", () => {
     expect(params.groupId).toBe("abc123");
     expect(params.pollAuthor).toBe("+15559999999");
     expect(params.pollTimestamp).toBe(9876543210);
-    expect(params.optionIndexes).toEqual([1]);
+    expect(params.option).toEqual([1]);
     expect(params.recipient).toBeUndefined();
   });
 

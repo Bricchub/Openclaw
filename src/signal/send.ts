@@ -311,7 +311,7 @@ export async function sendPollVoteSignal(
     ...targetParams,
     pollAuthor: opts.pollAuthor,
     pollTimestamp: opts.pollTimestamp,
-    optionIndexes: opts.optionIndexes,
+    option: opts.optionIndexes,
     voteCount: opts.voteCount ?? 0,
   };
   if (account) {
