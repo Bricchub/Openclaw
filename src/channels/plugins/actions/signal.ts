@@ -205,13 +205,16 @@ export const signalMessageActions: ChannelMessageActionAdapter = {
       });
 
       const timestamp = parseInt(messageId, 10);
-      if (!Number.isFinite(timestamp)) {
-        throw new Error(`Invalid messageId: ${messageId}. Expected numeric timestamp.`);
+      if (!Number.isFinite(timestamp) || timestamp <= 0) {
+        throw new Error(`Invalid messageId: ${messageId}. Expected positive numeric timestamp.`);
       }
 
-      await sendRemoteDeleteSignal(recipientRaw, timestamp, {
+      const deleted = await sendRemoteDeleteSignal(recipientRaw, timestamp, {
         accountId: accountId ?? undefined,
       });
+      if (!deleted) {
+        throw new Error(`Failed to delete message ${messageId}.`);
+      }
       return jsonResult({ ok: true, deleted: messageId });
     }
 
