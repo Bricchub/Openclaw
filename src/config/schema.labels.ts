@@ -52,7 +52,6 @@ export const FIELD_LABELS: Record<string, string> = {
   "agents.list.*.identity.avatar": "Identity Avatar",
   "agents.list.*.thinkingDefault": "Agent Thinking Default",
   "agents.list.*.skills": "Agent Skill Filter",
-<<<<<<< HEAD
   agents: "Agents",
   "agents.defaults": "Agent Defaults",
   "agents.list": "Agent List",

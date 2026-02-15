@@ -334,6 +334,40 @@ describe("gateway server chat", () => {
     });
   });
 
+  test("chat.history resolves thinking precedence as per-agent > per-model > global", async () => {
+    await withGatewayChatHarness(async ({ ws, createSessionDir }) => {
+      await connectOk(ws);
+      await createSessionDir();
+      await writeMainSessionStore();
+
+      testState.agentConfig = {
+        thinkingDefault: "high",
+        models: {
+          "anthropic/claude-opus-4-6": { thinkingDefault: "low" },
+        },
+      };
+
+      const perModelRes = await rpcReq<{ thinkingLevel?: string }>(ws, "chat.history", {
+        sessionKey: "main",
+      });
+      expect(perModelRes.ok).toBe(true);
+      expect(perModelRes.payload?.thinkingLevel).toBe("low");
+
+      testState.agentsConfig = {
+        list: [{ id: "main", default: true, thinkingDefault: "xhigh" }],
+      };
+
+      const perAgentRes = await rpcReq<{ thinkingLevel?: string }>(ws, "chat.history", {
+        sessionKey: "main",
+      });
+      expect(perAgentRes.ok).toBe(true);
+      expect(perAgentRes.payload?.thinkingLevel).toBe("xhigh");
+
+      testState.agentConfig = undefined;
+      testState.agentsConfig = undefined;
+    });
+  });
+
   test("smoke: supports abort and idempotent completion", async () => {
     await withGatewayChatHarness(async ({ ws, createSessionDir }) => {
       const spy = getReplyFromConfig;
