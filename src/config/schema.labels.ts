@@ -50,7 +50,9 @@ export const FIELD_LABELS: Record<string, string> = {
   "diagnostics.cacheTrace.includePrompt": "Cache Trace Include Prompt",
   "diagnostics.cacheTrace.includeSystem": "Cache Trace Include System",
   "agents.list.*.identity.avatar": "Identity Avatar",
+  "agents.list.*.thinkingDefault": "Agent Thinking Default",
   "agents.list.*.skills": "Agent Skill Filter",
+<<<<<<< HEAD
   agents: "Agents",
   "agents.defaults": "Agent Defaults",
   "agents.list": "Agent List",
@@ -86,6 +88,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "gateway.tls.caPath": "Gateway TLS CA Path",
   "gateway.http": "Gateway HTTP API",
   "gateway.http.endpoints": "Gateway HTTP Endpoints",
+  "agents.defaults.models.*.thinkingDefault": "Per-Model Thinking Default",
   "gateway.remote.url": "Remote Gateway URL",
   "gateway.remote.sshTarget": "Remote Gateway SSH Target",
   "gateway.remote.sshIdentity": "Remote Gateway SSH Identity",
