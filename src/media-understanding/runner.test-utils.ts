@@ -31,6 +31,6 @@ export async function withAudioFixture(
   } finally {
     await cache.cleanup();
     await fs.unlink(tmpPath).catch(() => {});
-    await fs.rmdir(tmpDir).catch(() => {});
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   }
 }
