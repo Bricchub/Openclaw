@@ -51,6 +51,9 @@ function buildInjectedWorkspaceFiles(params: {
       injectedByPath.set(pathValue, file.content);
     }
     const normalizedPath = pathValue.replace(/\\/g, "/");
+    if (!injectedByPath.has(normalizedPath)) {
+      injectedByPath.set(normalizedPath, file.content);
+    }
     const baseName = path.posix.basename(normalizedPath);
     if (!injectedByBaseName.has(baseName)) {
       injectedByBaseName.set(baseName, file.content);
@@ -59,15 +62,18 @@ function buildInjectedWorkspaceFiles(params: {
   return params.bootstrapFiles.map((file) => {
     const pathValue = typeof file.path === "string" ? file.path.trim() : "";
     const rawChars = file.missing ? 0 : (file.content ?? "").trimEnd().length;
+    const normalizedFilePath = pathValue.replace(/\\/g, "/");
+    const fileName = typeof file.name === "string" ? file.name : "";
     const injected =
       (pathValue ? injectedByPath.get(pathValue) : undefined) ??
-      injectedByPath.get(file.name) ??
-      injectedByBaseName.get(file.name);
+      (normalizedFilePath ? injectedByPath.get(normalizedFilePath) : undefined) ??
+      injectedByPath.get(fileName) ??
+      injectedByBaseName.get(fileName);
     const injectedChars = injected ? injected.length : 0;
     const truncated = !file.missing && injectedChars < rawChars;
     return {
-      name: file.name,
-      path: pathValue || file.name,
+      name: fileName,
+      path: pathValue || fileName,
       missing: file.missing,
       rawChars,
       injectedChars,
