@@ -104,22 +104,6 @@ async function writeCronJobs(storePath: string, jobs: CronJob[]) {
   await fs.writeFile(storePath, JSON.stringify({ version: 1, jobs }, null, 2), "utf-8");
 }
 
-async function removeDirWithRetries(dir: string, attempts = 3) {
-  let lastError: unknown;
-  for (let i = 0; i < attempts; i += 1) {
-    try {
-      await fs.rm(dir, { recursive: true, force: true });
-      return;
-    } catch (err) {
-      lastError = err;
-      await new Promise((resolve) => setTimeout(resolve, 25 * (i + 1)));
-    }
-  }
-  if (lastError) {
-    throw lastError;
-  }
-}
-
 async function startCronForStore(params: {
   storePath: string;
   cronEnabled?: boolean;
@@ -158,7 +142,7 @@ describe("Cron issue regressions", () => {
   });
 
   afterAll(async () => {
-    await removeDirWithRetries(fixtureRoot);
+    await fs.rm(fixtureRoot, { recursive: true, force: true });
   });
 
   afterEach(() => {
@@ -748,6 +732,54 @@ describe("Cron issue regressions", () => {
     expect(job?.state.lastError).toContain("timed out");
   });
 
+  it("applies timeoutSeconds to manual cron.run isolated executions", async () => {
+    vi.useRealTimers();
+    const store = await makeStorePath();
+    let observedAbortSignal: AbortSignal | undefined;
+
+    const cron = await startCronForStore({
+      storePath: store.storePath,
+      runIsolatedAgentJob: vi.fn(async ({ abortSignal }) => {
+        observedAbortSignal = abortSignal;
+        await new Promise<void>((resolve) => {
+          if (!abortSignal) {
+            return;
+          }
+          if (abortSignal.aborted) {
+            resolve();
+            return;
+          }
+          abortSignal.addEventListener("abort", () => resolve(), { once: true });
+        });
+        return { status: "ok" as const, summary: "late" };
+      }),
+    });
+
+    const job = await cron.add({
+      name: "manual timeout",
+      enabled: true,
+      schedule: { kind: "every", everyMs: 60_000, anchorMs: Date.now() },
+      sessionTarget: "isolated",
+      wakeMode: "next-heartbeat",
+      payload: { kind: "agentTurn", message: "work", timeoutSeconds: 0.01 },
+      delivery: { mode: "none" },
+    });
+
+    const result = await cron.run(job.id, "force");
+    expect(result).toEqual({ ok: true, ran: true });
+    expect(observedAbortSignal).toBeDefined();
+    expect(observedAbortSignal?.aborted).toBe(true);
+
+    const updated = (await cron.list({ includeDisabled: true })).find(
+      (entry) => entry.id === job.id,
+    );
+    expect(updated?.state.lastStatus).toBe("error");
+    expect(updated?.state.lastError).toContain("timed out");
+    expect(updated?.state.runningAtMs).toBeUndefined();
+
+    cron.stop();
+  });
+
   it("retries cron schedule computation from the next second when the first attempt returns undefined (#17821)", () => {
     const scheduledAt = Date.parse("2026-02-15T13:00:00.000Z");
     const cronJob = createIsolatedRegressionJob({
@@ -840,7 +872,6 @@ describe("Cron issue regressions", () => {
     let now = dueAt;
     let activeRuns = 0;
     let peakActiveRuns = 0;
-    const startedRunIds = new Set<string>();
     const bothRunsStarted = createDeferred<void>();
     const firstRun = createDeferred<{ status: "ok"; summary: string }>();
     const secondRun = createDeferred<{ status: "ok"; summary: string }>();
@@ -855,8 +886,7 @@ describe("Cron issue regressions", () => {
       runIsolatedAgentJob: vi.fn(async (params: { job: { id: string } }) => {
         activeRuns += 1;
         peakActiveRuns = Math.max(peakActiveRuns, activeRuns);
-        startedRunIds.add(params.job.id);
-        if (startedRunIds.size === 2) {
+        if (peakActiveRuns >= 2) {
           bothRunsStarted.resolve();
         }
         try {
@@ -874,7 +904,7 @@ describe("Cron issue regressions", () => {
     await Promise.race([
       bothRunsStarted.promise,
       new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error("timed out waiting for concurrent cron runs")), 1_000),
+        setTimeout(() => reject(new Error("timed out waiting for concurrent job starts")), 1_000),
       ),
     ]);
 
