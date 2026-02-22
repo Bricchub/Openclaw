@@ -10,8 +10,16 @@ import {
 } from "./infra/home-dir.js";
 import { isPlainObject } from "./infra/plain-object.js";
 
-export async function ensureDir(dir: string) {
-  await fs.promises.mkdir(dir, { recursive: true });
+export async function ensureDir(dir: string, mode?: number) {
+  await fs.promises.mkdir(dir, { recursive: true, mode });
+  // Also fix permissions if directory already existed with wrong mode
+  if (mode !== undefined) {
+    try {
+      await fs.promises.chmod(dir, mode);
+    } catch {
+      // best-effort: may fail on some filesystems
+    }
+  }
 }
 
 /**
