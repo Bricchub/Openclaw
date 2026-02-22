@@ -212,7 +212,7 @@ function createDeferred<T>() {
   return { promise, resolve };
 }
 
-function createArgMenusHarness() {
+function createArgMenusHarness(overrides?: { throwOnOptionsRegister?: boolean }) {
   const commands = new Map<string, (args: unknown) => Promise<void>>();
   const actions = new Map<string, (args: unknown) => Promise<void>>();
   const options = new Map<string, (args: unknown) => Promise<void>>();
@@ -229,6 +229,9 @@ function createArgMenusHarness() {
     },
     options: function (this: unknown, id: string, handler: (args: unknown) => Promise<void>) {
       optionsReceiverContexts.push(this);
+      if (overrides?.throwOnOptionsRegister) {
+        throw new Error("listeners unavailable");
+      }
       options.set(id, handler);
     },
   };
@@ -601,6 +604,29 @@ describe("Slack native command argument menus", () => {
         text: "Sorry, that button is no longer valid.",
       }),
     );
+  });
+});
+
+describe("Slack native command argument menu registration fallback", () => {
+  it("falls back to static select when options registration throws", async () => {
+    const harness = createArgMenusHarness({ throwOnOptionsRegister: true });
+
+    await registerCommands(harness.ctx, harness.account);
+    const reportExternalHandler = requireHandler(
+      harness.commands,
+      "/reportexternal",
+      "/reportexternal",
+    );
+    const { respond } = await runCommandHandler(reportExternalHandler);
+
+    expect(respond).toHaveBeenCalledTimes(1);
+    const payload = respond.mock.calls[0]?.[0] as {
+      blocks?: Array<{ type: string; block_id?: string }>;
+    };
+    const actions = findFirstActionsBlock(payload);
+    const element = actions?.elements?.[0];
+    expect(element?.type).toBe("static_select");
+    expect(harness.options.size).toBe(0);
   });
 });
 
