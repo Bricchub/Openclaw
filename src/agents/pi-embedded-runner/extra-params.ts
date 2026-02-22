@@ -93,7 +93,7 @@ function createStreamFnWithExtraParams(
   }
   const cacheRetention = resolveCacheRetention(extraParams, provider);
   if (cacheRetention) {
-    streamParams.cacheRetention = cacheRetention;
+    (streamParams as Record<string, unknown>).cacheRetention = cacheRetention;
   }
 
   // Extract OpenRouter provider routing preferences from extraParams.provider.
