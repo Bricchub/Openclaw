@@ -72,12 +72,14 @@ export function resolveSlackThreadTs(params: {
   incomingThreadTs: string | undefined;
   messageTs: string | undefined;
   hasReplied: boolean;
+  isThreadReply?: boolean;
 }): string | undefined {
   const planner = createSlackReplyReferencePlanner({
     replyToMode: params.replyToMode,
     incomingThreadTs: params.incomingThreadTs,
     messageTs: params.messageTs,
     hasReplied: params.hasReplied,
+    isThreadReply: params.isThreadReply,
   });
   return planner.use();
 }
@@ -94,9 +96,12 @@ function createSlackReplyReferencePlanner(params: {
   hasReplied?: boolean;
   isThreadReply?: boolean;
 }) {
-  // Only force threading for real user thread replies. If Slack auto-populates
-  // thread_ts on top-level messages, preserve the configured reply mode.
-  const effectiveMode = params.isThreadReply ? "all" : params.replyToMode;
+  // Stay in an incoming thread by default; callers can still pass explicit
+  // thread context for correctness in ambiguous Slack events.
+  const effectiveMode =
+    params.isThreadReply === true || (params.isThreadReply === undefined && params.incomingThreadTs)
+      ? "all"
+      : params.replyToMode;
   return createReplyReferencePlanner({
     replyToMode: effectiveMode,
     existingId: params.incomingThreadTs,
