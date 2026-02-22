@@ -674,6 +674,40 @@ describe("applyMediaUnderstanding", () => {
     expectFileNotApplied({ ctx, result, body: "<media:file>" });
   });
 
+  it("never treats text-like audio as a file block when audio understanding is disabled", async () => {
+    const { applyMediaUnderstanding } = await loadApply();
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-media-"));
+
+    try {
+      const filePath = path.join(dir, "note.ogg");
+      await fs.writeFile(filePath, '"col1","col2"\n"v1","v2"');
+
+      const ctx: MsgContext = {
+        Body: "<media:audio>",
+        MediaPath: filePath,
+        MediaType: "audio/ogg",
+      };
+      const cfg: OpenClawConfig = {
+        tools: {
+          media: {
+            audio: { enabled: false },
+            image: { enabled: false },
+            video: { enabled: false },
+          },
+        },
+      };
+
+      const result = await applyMediaUnderstanding({ ctx, cfg });
+
+      expect(result.appliedFile).toBe(false);
+      expect(result.appliedAudio).toBe(false);
+      expect(ctx.Body).toBe("<media:audio>");
+      expect(ctx.Body).not.toContain("<file");
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("respects configured allowedMimes for text-like attachments", async () => {
     const tsvText = "a\tb\tc\n1\t2\t3";
     const tsvPath = await createTempMediaFile({
