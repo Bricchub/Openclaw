@@ -6,17 +6,19 @@ import {
 import { subscribeEmbeddedPiSession } from "./pi-embedded-subscribe.js";
 
 describe("subscribeEmbeddedPiSession", () => {
-  it("calls onBlockReplyFlush before tool_execution_start to preserve message boundaries", () => {
+  it("calls onBlockReplyHold before tool_execution_start to preserve coalescing", () => {
     const { session, emit } = createStubSessionHarness();
 
-    const onBlockReplyFlush = vi.fn();
+    const onBlockReplyHold = vi.fn();
+    const onBlockReplyResume = vi.fn();
     const onBlockReply = vi.fn();
 
     subscribeEmbeddedPiSession({
       session: session as unknown as Parameters<typeof subscribeEmbeddedPiSession>[0]["session"],
       runId: "run-flush-test",
       onBlockReply,
-      onBlockReplyFlush,
+      onBlockReplyHold,
+      onBlockReplyResume,
       blockReplyBreak: "text_end",
     });
 
@@ -28,7 +30,8 @@ describe("subscribeEmbeddedPiSession", () => {
 
     emitAssistantTextDelta({ emit, delta: "First message before tool." });
 
-    expect(onBlockReplyFlush).not.toHaveBeenCalled();
+    expect(onBlockReplyHold).not.toHaveBeenCalled();
+    expect(onBlockReplyResume).not.toHaveBeenCalled();
 
     // Tool execution starts - should trigger flush
     emit({
@@ -38,9 +41,19 @@ describe("subscribeEmbeddedPiSession", () => {
       args: { command: "echo hello" },
     });
 
-    expect(onBlockReplyFlush).toHaveBeenCalledTimes(1);
+    expect(onBlockReplyHold).toHaveBeenCalledTimes(1);
+    expect(onBlockReplyResume).not.toHaveBeenCalled();
 
-    // Another tool - should flush again
+    emit({
+      type: "tool_execution_end",
+      toolName: "bash",
+      toolCallId: "tool-flush-1",
+      isError: false,
+      result: "ok",
+    });
+    expect(onBlockReplyResume).toHaveBeenCalledTimes(1);
+
+    // Another tool - should hold again
     emit({
       type: "tool_execution_start",
       toolName: "read",
@@ -48,19 +61,19 @@ describe("subscribeEmbeddedPiSession", () => {
       args: { path: "/tmp/test.txt" },
     });
 
-    expect(onBlockReplyFlush).toHaveBeenCalledTimes(2);
+    expect(onBlockReplyHold).toHaveBeenCalledTimes(2);
   });
-  it("flushes buffered block chunks before tool execution", () => {
+  it("flushes buffered block chunks before tool execution and then holds coalescer", () => {
     const { session, emit } = createStubSessionHarness();
 
     const onBlockReply = vi.fn();
-    const onBlockReplyFlush = vi.fn();
+    const onBlockReplyHold = vi.fn();
 
     subscribeEmbeddedPiSession({
       session: session as unknown as Parameters<typeof subscribeEmbeddedPiSession>[0]["session"],
       runId: "run-flush-buffer",
       onBlockReply,
-      onBlockReplyFlush,
+      onBlockReplyHold,
       blockReplyBreak: "text_end",
       blockReplyChunking: { minChars: 50, maxChars: 200 },
     });
@@ -83,9 +96,9 @@ describe("subscribeEmbeddedPiSession", () => {
 
     expect(onBlockReply).toHaveBeenCalledTimes(1);
     expect(onBlockReply.mock.calls[0]?.[0]?.text).toBe("Short chunk.");
-    expect(onBlockReplyFlush).toHaveBeenCalledTimes(1);
+    expect(onBlockReplyHold).toHaveBeenCalledTimes(1);
     expect(onBlockReply.mock.invocationCallOrder[0]).toBeLessThan(
-      onBlockReplyFlush.mock.invocationCallOrder[0],
+      onBlockReplyHold.mock.invocationCallOrder[0],
     );
   });
 });
