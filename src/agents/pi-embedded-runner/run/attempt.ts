@@ -117,7 +117,13 @@ import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types
 type PromptBuildHookRunner = {
   hasHooks: (hookName: "before_prompt_build" | "before_agent_start") => boolean;
   runBeforePromptBuild: (
-    event: { prompt: string; messages: unknown[] },
+    event: {
+      prompt: string;
+      messages: unknown[];
+      modelId?: string;
+      provider?: string;
+      contextWindowTokens?: number;
+    },
     ctx: PluginHookAgentContext,
   ) => Promise<PluginHookBeforePromptBuildResult | undefined>;
   runBeforeAgentStart: (
@@ -180,6 +186,9 @@ export async function resolvePromptBuildHookResult(params: {
   hookCtx: PluginHookAgentContext;
   hookRunner?: PromptBuildHookRunner | null;
   legacyBeforeAgentStartResult?: PluginHookBeforeAgentStartResult;
+  modelId?: string;
+  provider?: string;
+  contextWindowTokens?: number;
 }): Promise<PluginHookBeforePromptBuildResult> {
   const promptBuildResult = params.hookRunner?.hasHooks("before_prompt_build")
     ? await params.hookRunner
@@ -187,6 +196,9 @@ export async function resolvePromptBuildHookResult(params: {
           {
             prompt: params.prompt,
             messages: params.messages,
+            modelId: params.modelId,
+            provider: params.provider,
+            contextWindowTokens: params.contextWindowTokens,
           },
           params.hookCtx,
         )
@@ -218,6 +230,8 @@ export async function resolvePromptBuildHookResult(params: {
     prependContext: [promptBuildResult?.prependContext, legacyResult?.prependContext]
       .filter((value): value is string => Boolean(value))
       .join("\n\n"),
+    modelOverride: promptBuildResult?.modelOverride,
+    providerOverride: promptBuildResult?.providerOverride,
   };
 }
 
@@ -611,7 +625,24 @@ export async function runEmbeddedAttempt(
         cfg: params.config,
       });
 
-      // Sets compaction/pruning runtime state and returns extension factories
+      // Compute hookAgentId early so it's available for buildEmbeddedExtensionFactories.
+      const hookAgentId =
+        typeof params.agentId === "string" && params.agentId.trim()
+          ? normalizeAgentId(params.agentId)
+          : resolveSessionAgentIds({
+              sessionKey: params.sessionKey,
+              config: params.config,
+            }).sessionAgentId;
+
+      const hookCtx = {
+        agentId: hookAgentId,
+        sessionKey: params.sessionKey,
+        sessionId: params.sessionId,
+        workspaceDir: params.workspaceDir,
+        messageProvider: params.messageProvider ?? undefined,
+      };
+
+      // Sets compaction/pruning/context-hooks runtime state and returns extension factories
       // that must be passed to the resource loader for the safeguard to be active.
       const extensionFactories = buildEmbeddedExtensionFactories({
         cfg: params.config,
@@ -619,6 +650,7 @@ export async function runEmbeddedAttempt(
         provider: params.provider,
         modelId: params.modelId,
         model: params.model,
+        hookCtx,
       });
       // Only create an explicit resource loader when there are extension factories
       // to register; otherwise let createAgentSession use its built-in default.
@@ -1005,9 +1037,6 @@ export async function runEmbeddedAttempt(
         }
       }
 
-      // Hook runner was already obtained earlier before tool creation
-      const hookAgentId = sessionAgentId;
-
       let promptError: unknown = null;
       let promptErrorSource: "prompt" | "compaction" | null = null;
       try {
@@ -1016,20 +1045,18 @@ export async function runEmbeddedAttempt(
         // Run before_prompt_build hooks to allow plugins to inject prompt context.
         // Legacy compatibility: before_agent_start is also checked for context fields.
         let effectivePrompt = params.prompt;
-        const hookCtx = {
-          agentId: hookAgentId,
-          sessionKey: params.sessionKey,
-          sessionId: params.sessionId,
-          workspaceDir: params.workspaceDir,
-          messageProvider: params.messageProvider ?? undefined,
-        };
-        const hookResult = await resolvePromptBuildHookResult({
+        const promptBuildResult = await resolvePromptBuildHookResult({
           prompt: params.prompt,
           messages: activeSession.messages,
           hookCtx,
           hookRunner,
           legacyBeforeAgentStartResult: params.legacyBeforeAgentStartResult,
+          modelId: params.modelId,
+          provider: params.provider,
+          contextWindowTokens:
+            params.model?.contextWindow ?? params.model?.maxTokens ?? DEFAULT_CONTEXT_TOKENS,
         });
+        const hookResult = promptBuildResult;
         {
           if (hookResult?.prependContext) {
             effectivePrompt = `${hookResult.prependContext}\n\n${params.prompt}`;
@@ -1043,6 +1070,99 @@ export async function runEmbeddedAttempt(
             applySystemPromptOverrideToSession(activeSession, legacySystemPrompt);
             systemPromptText = legacySystemPrompt;
             log.debug(`hooks: applied systemPrompt override (${legacySystemPrompt.length} chars)`);
+          }
+        }
+
+        // Dynamic per-call model routing (env-based, takes precedence over plugin hooks).
+        const { installDynamicModelRouter } = await import("../../model-router/index.js");
+        const routerResult = await installDynamicModelRouter({
+          activeSession,
+          sessionManager,
+          provider: params.provider,
+          modelId: params.modelId,
+          agentDir,
+          config: params.config,
+        });
+
+        if (!routerResult.installed) {
+          // When the dynamic router is not installed, we may still need a streamFn
+          // wrapper for: (a) static per-turn model override from before_prompt_build,
+          // and/or (b) per-call plugin overrides from before_context_send.
+          const hasContextSendHooks = hookRunner?.hasHooks("before_context_send") ?? false;
+          const hasStaticOverride = !!promptBuildResult?.modelOverride;
+
+          if (hasStaticOverride || hasContextSendHooks) {
+            const { resolveModel } = await import("../model.js");
+            const { getContextHooksRuntime } =
+              await import("../../pi-extensions/context-hooks/runtime.js");
+
+            // Resolve static per-turn model (if any).
+            let staticModel: typeof params.model | undefined;
+            if (hasStaticOverride && promptBuildResult) {
+              const routedProvider = promptBuildResult.providerOverride ?? params.provider;
+              const routedResult = resolveModel(
+                routedProvider,
+                promptBuildResult.modelOverride!,
+                agentDir,
+                params.config,
+              );
+              if (routedResult.model) {
+                staticModel = routedResult.model;
+
+                // Update context-hooks runtime so before_context_send sees the routed model.
+                const contextHooksRuntime = getContextHooksRuntime(sessionManager);
+                if (contextHooksRuntime) {
+                  contextHooksRuntime.modelId = promptBuildResult.modelOverride!;
+                  contextHooksRuntime.provider = routedProvider;
+                  contextHooksRuntime.contextWindowTokens =
+                    routedResult.model.contextWindow ??
+                    routedResult.model.maxTokens ??
+                    DEFAULT_CONTEXT_TOKENS;
+                }
+
+                log.debug(
+                  `hooks: model routed from ${params.provider}/${params.modelId} to ${routedProvider}/${promptBuildResult.modelOverride}`,
+                );
+              } else {
+                log.warn(
+                  `hooks: modelOverride "${promptBuildResult.modelOverride}" could not be resolved, using original model`,
+                );
+              }
+            }
+
+            // Install a unified wrapper that handles both per-call plugin overrides
+            // and the static per-turn override.
+            const originalStreamFn = activeSession.agent.streamFn;
+            activeSession.agent.streamFn = (_model, context, options) => {
+              const contextHooksRuntime = getContextHooksRuntime(sessionManager);
+              if (contextHooksRuntime?.pendingModelOverride) {
+                const overrideModelId = contextHooksRuntime.pendingModelOverride;
+                const overrideProvider =
+                  contextHooksRuntime.pendingProviderOverride ?? params.provider;
+                contextHooksRuntime.pendingModelOverride = undefined;
+                contextHooksRuntime.pendingProviderOverride = undefined;
+
+                const overrideResult = resolveModel(
+                  overrideProvider,
+                  overrideModelId,
+                  agentDir,
+                  params.config,
+                );
+                if (overrideResult.model) {
+                  contextHooksRuntime.modelId = overrideResult.model.id;
+                  contextHooksRuntime.provider = overrideResult.model.provider;
+                  contextHooksRuntime.contextWindowTokens =
+                    overrideResult.model.contextWindow ?? DEFAULT_CONTEXT_TOKENS;
+                  return originalStreamFn(overrideResult.model, context, options);
+                }
+                log.warn(
+                  `hooks: per-call modelOverride "${overrideModelId}" could not be resolved, using fallback model`,
+                );
+              }
+
+              // Fall back to static per-turn model or original model.
+              return originalStreamFn(staticModel ?? _model, context, options);
+            };
           }
         }
 
