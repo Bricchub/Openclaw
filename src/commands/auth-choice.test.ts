@@ -462,6 +462,35 @@ describe("applyAuthChoice", () => {
     expect((await readAuthProfile("kimi-coding:default"))?.key).toBe("sk-kimi-token-provider-test");
   });
 
+  it("maps apiKey + tokenProvider=STEPFUN to stepfun-api-key flow", async () => {
+    await setupTempState();
+
+    const text = vi.fn().mockResolvedValue("should-not-be-used");
+    const confirm = vi.fn(async () => false);
+    const { prompter, runtime } = createApiKeyPromptHarness({ text, confirm });
+
+    const result = await applyAuthChoice({
+      authChoice: "apiKey",
+      config: {},
+      prompter,
+      runtime,
+      setDefaultModel: true,
+      opts: {
+        tokenProvider: "STEPFUN",
+        token: "sk-stepfun-token-provider-test",
+      },
+    });
+
+    expect(result.config.auth?.profiles?.["stepfun:default"]).toMatchObject({
+      provider: "stepfun",
+      mode: "api_key",
+    });
+    expect(result.config.agents?.defaults?.model?.primary).toBe("stepfun/step-3.5-flash");
+    expect(text).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+    expect((await readAuthProfile("stepfun:default"))?.key).toBe("sk-stepfun-token-provider-test");
+  });
+
   it("maps apiKey + tokenProvider= GOOGLE  (case-insensitive/trimmed) to gemini-api-key flow", async () => {
     await setupTempState();
 
@@ -527,6 +556,13 @@ describe("applyAuthChoice", () => {
       profileId: "moonshot:default",
       provider: "moonshot",
       modelPrefix: "moonshot/",
+    },
+    {
+      authChoice: "stepfun-api-key",
+      tokenProvider: "stepfun",
+      profileId: "stepfun:default",
+      provider: "stepfun",
+      modelPrefix: "stepfun/",
     },
     {
       authChoice: "mistral-api-key",
