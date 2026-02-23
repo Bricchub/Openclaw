@@ -86,7 +86,16 @@ export async function resolveSandboxedMediaSource(params: {
   let candidate = raw;
   if (/^file:\/\//i.test(candidate)) {
     try {
-      candidate = fileURLToPath(candidate);
+      const parsedUrl = new URL(candidate);
+      const mappedWorkspacePath = tryMapContainerWorkspaceFileUrl({
+        parsedUrl,
+        sandboxRoot: params.sandboxRoot,
+      });
+      if (mappedWorkspacePath) {
+        candidate = mappedWorkspacePath;
+      } else {
+        candidate = fileURLToPath(parsedUrl);
+      }
     } catch {
       throw new Error(`Invalid file:// URL for sandboxed media: ${raw}`);
     }
@@ -130,6 +139,24 @@ function mapContainerWorkspacePath(params: {
     return path.resolve(params.sandboxRoot);
   }
   return path.resolve(params.sandboxRoot, ...rel.split("/").filter(Boolean));
+}
+
+function tryMapContainerWorkspaceFileUrl(params: {
+  parsedUrl: URL;
+  sandboxRoot: string;
+}): string | undefined {
+  const hostname = params.parsedUrl.hostname;
+  if (hostname && hostname !== "localhost") {
+    return undefined;
+  }
+  if (!params.parsedUrl.pathname) {
+    return undefined;
+  }
+  const pathname = decodeURIComponent(params.parsedUrl.pathname);
+  return mapContainerWorkspacePath({
+    candidate: pathname,
+    sandboxRoot: params.sandboxRoot,
+  });
 }
 
 async function resolveAllowedTmpMediaPath(params: {
