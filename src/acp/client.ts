@@ -334,6 +334,7 @@ export async function createAcpClient(opts: AcpClientOptions = {}): Promise<AcpC
   const agent = spawn(serverCommand, effectiveArgs, {
     stdio: ["pipe", "pipe", "inherit"],
     cwd,
+    shell: process.platform === "win32",
   });
 
   if (!agent.stdin || !agent.stdout) {
