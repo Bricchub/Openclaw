@@ -3,6 +3,16 @@ import fs from "node:fs";
 import path from "node:path";
 
 function resolvePowerShellPath(): string {
+  // Prefer PowerShell 7+ (pwsh) when available — it's faster, cross-platform,
+  // and avoids deprecation warnings that legacy powershell.exe emits.
+  const programFiles = process.env.ProgramFiles;
+  if (programFiles) {
+    const pwsh = path.join(programFiles, "PowerShell", "7", "pwsh.exe");
+    if (fs.existsSync(pwsh)) {
+      return pwsh;
+    }
+  }
+  // Fall back to legacy Windows PowerShell 5.x.
   const systemRoot = process.env.SystemRoot || process.env.WINDIR;
   if (systemRoot) {
     const candidate = path.join(
