@@ -1,3 +1,5 @@
+import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
+import { AcpRuntimeError, toAcpRuntimeError } from "../../acp/runtime/errors.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { loadSessionStore, resolveStorePath } from "../../config/sessions.js";
@@ -10,17 +12,21 @@ import {
   logSessionStateChange,
 } from "../../logging/diagnostic.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { maybeApplyTtsToPayload, normalizeTtsAutoMode, resolveTtsConfig } from "../../tts/tts.js";
 import { getReplyFromConfig } from "../reply.js";
 import type { FinalizedMsgContext } from "../templating.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
 import { formatAbortReplyText, tryFastAbortFromMessage } from "./abort.js";
+import { createAcpReplyProjector } from "./acp-projector.js";
 import { shouldSkipDuplicateInbound } from "./inbound-dedupe.js";
 import type { ReplyDispatcher, ReplyDispatchKind } from "./reply-dispatcher.js";
 import { isRoutableChannel, routeReply } from "./route-reply.js";
 
 const AUDIO_PLACEHOLDER_RE = /^<media:audio>(\s*\([^)]*\))?$/i;
 const AUDIO_HEADER_RE = /^\[Audio\b/i;
+const ACP_DISPATCH_DISABLED_MESSAGE =
+  "ACP dispatch is disabled by policy. Ask an admin to enable `acp.dispatch.enabled`.";
 
 const normalizeMediaType = (value: string): string => value.split(";")[0]?.trim().toLowerCase();
 
@@ -74,6 +80,41 @@ const resolveSessionTtsAuto = (
     return undefined;
   }
 };
+
+const isAcpDispatchEnabled = (cfg: OpenClawConfig): boolean => {
+  if (cfg.acp?.enabled === false) {
+    return false;
+  }
+  return cfg.acp?.dispatch?.enabled === true;
+};
+
+const resolveAcpPromptText = (ctx: FinalizedMsgContext): string =>
+  (typeof ctx.BodyForAgent === "string"
+    ? ctx.BodyForAgent
+    : typeof ctx.BodyForCommands === "string"
+      ? ctx.BodyForCommands
+      : typeof ctx.CommandBody === "string"
+        ? ctx.CommandBody
+        : typeof ctx.RawBody === "string"
+          ? ctx.RawBody
+          : typeof ctx.Body === "string"
+            ? ctx.Body
+            : ""
+  ).trim();
+
+const resolveAcpRequestId = (ctx: FinalizedMsgContext): string => {
+  const id = ctx.MessageSidFull ?? ctx.MessageSid ?? ctx.MessageSidFirst ?? ctx.MessageSidLast;
+  if (typeof id === "string" && id.trim()) {
+    return id.trim();
+  }
+  if (typeof id === "number" || typeof id === "bigint") {
+    return String(id);
+  }
+  return `${Date.now()}:${Math.random().toString(16).slice(2)}`;
+};
+
+const formatAcpErrorReply = (err: AcpRuntimeError): string =>
+  `ACP error (${err.code}): ${err.message}`;
 
 export type DispatchFromConfigResult = {
   queuedFinal: boolean;
@@ -314,13 +355,156 @@ export async function dispatchReplyFromConfig(params: {
       return { queuedFinal, counts };
     }
 
+    const shouldSendToolSummaries = ctx.ChatType !== "group" && ctx.CommandSource !== "native";
+
+    const acpManager = getAcpSessionManager();
+    const acpResolution = sessionKey
+      ? acpManager.resolveSession({
+          cfg,
+          sessionKey,
+        })
+      : null;
+
+    if (acpResolution && acpResolution.kind !== "none" && sessionKey) {
+      const routedCounts: Record<ReplyDispatchKind, number> = {
+        tool: 0,
+        block: 0,
+        final: 0,
+      };
+      let queuedFinal = false;
+      const deliverAcpPayload = async (
+        kind: ReplyDispatchKind,
+        payload: ReplyPayload,
+      ): Promise<boolean> => {
+        const ttsPayload = await maybeApplyTtsToPayload({
+          payload,
+          cfg,
+          channel: ttsChannel,
+          kind,
+          inboundAudio,
+          ttsAuto: sessionTtsAuto,
+        });
+        if (shouldRouteToOriginating && originatingChannel && originatingTo) {
+          const result = await routeReply({
+            payload: ttsPayload,
+            channel: originatingChannel,
+            to: originatingTo,
+            sessionKey: ctx.SessionKey,
+            accountId: ctx.AccountId,
+            threadId: ctx.MessageThreadId,
+            cfg,
+          });
+          if (!result.ok) {
+            logVerbose(
+              `dispatch-from-config: route-reply (acp/${kind}) failed: ${result.error ?? "unknown error"}`,
+            );
+            return false;
+          }
+          routedCounts[kind] += 1;
+          return true;
+        }
+        if (kind === "tool") {
+          return dispatcher.sendToolResult(ttsPayload);
+        }
+        if (kind === "block") {
+          return dispatcher.sendBlockReply(ttsPayload);
+        }
+        return dispatcher.sendFinalReply(ttsPayload);
+      };
+
+      const promptText = resolveAcpPromptText(ctx);
+      if (!promptText) {
+        const counts = dispatcher.getQueuedCounts();
+        counts.tool += routedCounts.tool;
+        counts.block += routedCounts.block;
+        counts.final += routedCounts.final;
+        recordProcessed("completed", { reason: "acp_empty_prompt" });
+        markIdle("message_completed");
+        return { queuedFinal: false, counts };
+      }
+
+      const resolvedAcpAgent =
+        acpResolution.kind === "ready"
+          ? (
+              acpResolution.meta.agent?.trim() ||
+              cfg.acp?.defaultAgent?.trim() ||
+              resolveAgentIdFromSessionKey(sessionKey)
+            ).trim()
+          : resolveAgentIdFromSessionKey(sessionKey);
+      const normalizedAllowedAgents = (cfg.acp?.allowedAgents ?? [])
+        .map((entry) => entry.trim().toLowerCase())
+        .filter(Boolean);
+
+      const projector = createAcpReplyProjector({
+        cfg,
+        shouldSendToolSummaries,
+        deliver: deliverAcpPayload,
+      });
+
+      try {
+        if (!isAcpDispatchEnabled(cfg)) {
+          throw new AcpRuntimeError("ACP_DISPATCH_DISABLED", ACP_DISPATCH_DISABLED_MESSAGE);
+        }
+        if (acpResolution.kind === "stale") {
+          throw acpResolution.error;
+        }
+        if (
+          normalizedAllowedAgents.length > 0 &&
+          !normalizedAllowedAgents.includes(resolvedAcpAgent.toLowerCase())
+        ) {
+          throw new AcpRuntimeError(
+            "ACP_SESSION_INIT_FAILED",
+            `ACP agent "${resolvedAcpAgent}" is not allowed by policy.`,
+          );
+        }
+
+        await acpManager.runTurn({
+          cfg,
+          sessionKey,
+          text: promptText,
+          mode: "prompt",
+          requestId: resolveAcpRequestId(ctx),
+          onEvent: async (event) => await projector.onEvent(event),
+        });
+
+        await projector.flush(true);
+
+        const counts = dispatcher.getQueuedCounts();
+        counts.tool += routedCounts.tool;
+        counts.block += routedCounts.block;
+        counts.final += routedCounts.final;
+        recordProcessed("completed", { reason: "acp_dispatch" });
+        markIdle("message_completed");
+        return { queuedFinal, counts };
+      } catch (err) {
+        await projector.flush(true);
+        const acpError = toAcpRuntimeError({
+          error: err,
+          fallbackCode: "ACP_TURN_FAILED",
+          fallbackMessage: "ACP turn failed before completion.",
+        });
+        const delivered = await deliverAcpPayload("final", {
+          text: formatAcpErrorReply(acpError),
+          isError: true,
+        });
+        queuedFinal = queuedFinal || delivered;
+        const counts = dispatcher.getQueuedCounts();
+        counts.tool += routedCounts.tool;
+        counts.block += routedCounts.block;
+        counts.final += routedCounts.final;
+        recordProcessed("completed", {
+          reason: `acp_error:${acpError.code.toLowerCase()}`,
+        });
+        markIdle("message_completed");
+        return { queuedFinal, counts };
+      }
+    }
+
     // Track accumulated block text for TTS generation after streaming completes.
     // When block streaming succeeds, there's no final reply, so we need to generate
     // TTS audio separately from the accumulated block content.
     let accumulatedBlockText = "";
     let blockCount = 0;
-
-    const shouldSendToolSummaries = ctx.ChatType !== "group" && ctx.CommandSource !== "native";
 
     const resolveToolDeliveryPayload = (payload: ReplyPayload): ReplyPayload | null => {
       if (shouldSendToolSummaries) {
