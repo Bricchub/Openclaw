@@ -21,6 +21,7 @@ export type AuthChoice =
   | "kimi-code-api-key"
   | "synthetic-api-key"
   | "venice-api-key"
+  | "eternalai-api-key"
   | "together-api-key"
   | "huggingface-api-key"
   | "codex-cli"
@@ -69,6 +70,7 @@ export type AuthChoiceGroupId =
   | "minimax"
   | "synthetic"
   | "venice"
+  | "eternalai"
   | "mistral"
   | "qwen"
   | "together"
@@ -122,6 +124,7 @@ export type OnboardOptions = {
   minimaxApiKey?: string;
   syntheticApiKey?: string;
   veniceApiKey?: string;
+  eternalaiApiKey?: string;
   togetherApiKey?: string;
   huggingfaceApiKey?: string;
   opencodeZenApiKey?: string;

@@ -9,6 +9,7 @@ export type AuthChoiceOption = {
   label: string;
   hint?: string;
 };
+
 export type AuthChoiceGroup = {
   value: AuthChoiceGroupId;
   label: string;
@@ -161,6 +162,12 @@ const AUTH_CHOICE_GROUP_DEFS: {
     choices: ["venice-api-key"],
   },
   {
+    value: "eternalai",
+    label: "EternalAI",
+    hint: "Privacy-focused (uncensored models)",
+    choices: ["eternalai-api-key"],
+  },
+  {
     value: "litellm",
     label: "LiteLLM",
     hint: "Unified LLM gateway (100+ providers)",
@@ -236,6 +243,11 @@ const BASE_AUTH_CHOICE_OPTIONS: ReadonlyArray<AuthChoiceOption> = [
   {
     value: "venice-api-key",
     label: "Venice AI API key",
+    hint: "Privacy-focused inference (uncensored models)",
+  },
+  {
+    value: "eternalai-api-key",
+    label: "EternalAI API key",
     hint: "Privacy-focused inference (uncensored models)",
   },
   {
