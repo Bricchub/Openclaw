@@ -150,7 +150,7 @@ const AUTH_CHOICE_GROUP_DEFS: {
   },
   {
     value: "fal-openrouter",
-    label: "fal OpenRouter",
+    label: "Fal OpenRouter",
     hint: "API key",
     choices: ["fal-openrouter-api-key"],
   },
@@ -214,7 +214,7 @@ const BASE_AUTH_CHOICE_OPTIONS: ReadonlyArray<AuthChoiceOption> = [
   { value: "openrouter-api-key", label: "OpenRouter API key" },
   {
     value: "fal-openrouter-api-key",
-    label: "fal OpenRouter API key",
+    label: "Fal OpenRouter API key",
   },
   {
     value: "litellm-api-key",
