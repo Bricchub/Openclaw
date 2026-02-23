@@ -200,6 +200,59 @@ function buildSignalContactContext(
   return context;
 }
 
+function buildSignalPollContext(params: {
+  pollCreate?: {
+    question?: string | null;
+    allowMultiple?: boolean | null;
+    options?: string[] | null;
+  } | null;
+  pollVote?: {
+    authorNumber?: string | null;
+    authorUuid?: string | null;
+    targetSentTimestamp?: number | null;
+    optionIndexes?: number[] | null;
+    voteCount?: number | null;
+  } | null;
+  pollTerminate?: { targetSentTimestamp?: number | null } | null;
+}): string[] {
+  const context: string[] = [];
+
+  if (params.pollCreate) {
+    const question = params.pollCreate.question?.trim() || "Untitled";
+    const options =
+      params.pollCreate.options?.filter((opt) => opt?.trim()).map((opt) => opt.trim()) ?? [];
+    const allowMultiple = params.pollCreate.allowMultiple === true;
+
+    if (options.length > 0) {
+      const optionsText = options.join(", ");
+      const suffix = allowMultiple ? " (multiple selections allowed)" : "";
+      context.push(`Poll: "${question}" — Options: ${optionsText}${suffix}`);
+    } else {
+      context.push(`Poll: "${question}"`);
+    }
+  }
+
+  if (params.pollVote) {
+    const targetTimestamp = params.pollVote.targetSentTimestamp;
+    const indexes = params.pollVote.optionIndexes?.filter((idx) => typeof idx === "number") ?? [];
+
+    if (targetTimestamp != null) {
+      const timestampText = `#${targetTimestamp}`;
+      const indexesText = indexes.length > 0 ? indexes.join(", ") : "unknown";
+      context.push(`Poll vote on ${timestampText}: option(s) ${indexesText}`);
+    }
+  }
+
+  if (params.pollTerminate) {
+    const targetTimestamp = params.pollTerminate.targetSentTimestamp;
+    if (targetTimestamp != null) {
+      context.push(`Poll #${targetTimestamp} closed`);
+    }
+  }
+
+  return context;
+}
+
 export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
   const inboundDebounceMs = resolveInboundDebounceMs({ cfg: deps.cfg, channel: "signal" });
 
@@ -491,9 +544,13 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
         .map((entry) => entry.bodyTextPlain)
         .filter(Boolean)
         .join("\\n");
+      const combinedUntrustedContext = entries.flatMap((entry) => entry.untrustedContext ?? []);
+      const wasMentioned = entries.some((entry) => entry.wasMentioned === true);
+
       if (!combinedText.trim()) {
         return;
       }
+
       await handleSignalInboundMessage({
         ...last,
         bodyText: combinedText,
@@ -506,13 +563,16 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
         mediaCaptions: undefined,
         mediaDimension: undefined,
         mediaDimensions: undefined,
-        untrustedContext: undefined,
+        untrustedContext:
+          combinedUntrustedContext.length > 0 ? combinedUntrustedContext : undefined,
+        // When debouncing multiple entries, clear reply metadata (it belongs to a specific entry)
         replyToId: undefined,
         replyToBody: undefined,
         replyToSender: undefined,
         replyToIsQuote: undefined,
         editTargetTimestamp: undefined,
         isEdit: undefined,
+        wasMentioned: wasMentioned ? true : undefined,
       });
     },
     onError: (err) => {
@@ -581,22 +641,34 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
             const sortedShiftPositions = Array.from(mentionResult.offsetShifts.keys()).toSorted(
               (a, b) => a - b,
             );
-            return dataMessage.textStyles.map((style) => {
-              if (typeof style.start !== "number") {
-                return style;
-              }
-              // Calculate cumulative shift up to this style's start position
+            const cumulativeShiftAtOffset = (offset: number): number => {
               let cumulativeShift = 0;
               for (const shiftPos of sortedShiftPositions) {
-                if (shiftPos <= style.start) {
+                if (shiftPos <= offset) {
                   cumulativeShift += mentionResult.offsetShifts.get(shiftPos) ?? 0;
                 } else {
                   break;
                 }
               }
+              return cumulativeShift;
+            };
+            return dataMessage.textStyles.map((style) => {
+              if (typeof style.start !== "number") {
+                return style;
+              }
+              const adjustedStart = style.start + cumulativeShiftAtOffset(style.start);
+              if (typeof style.length !== "number") {
+                return {
+                  ...style,
+                  start: adjustedStart,
+                };
+              }
+              const styleEnd = style.start + style.length;
+              const adjustedEnd = styleEnd + cumulativeShiftAtOffset(styleEnd);
               return {
                 ...style,
-                start: style.start + cumulativeShift,
+                start: adjustedStart,
+                length: Math.max(0, adjustedEnd - adjustedStart),
               };
             });
           })()
@@ -651,6 +723,10 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
     const linkPreviewContext =
       deps.injectLinkPreviews !== false ? buildSignalLinkPreviewContext(dataMessage?.previews) : [];
     const contactContext = buildSignalContactContext(dataMessage?.contacts);
+    const pollCreate = dataMessage?.pollCreate ?? null;
+    const pollVote = dataMessage?.pollVote ?? null;
+    const pollTerminate = dataMessage?.pollTerminate ?? null;
+    const pollContext = buildSignalPollContext({ pollCreate, pollVote, pollTerminate });
     const attachments = dataMessage?.attachments ?? [];
     const allAttachments = sticker?.attachment ? [...attachments, sticker.attachment] : attachments;
     const hasBodyContent =
@@ -972,6 +1048,13 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
       placeholder = "<media:attachment>";
     } else if (Array.isArray(dataMessage?.contacts) && dataMessage.contacts.length > 0) {
       placeholder = "<media:contact>";
+    } else if (pollCreate) {
+      const question = pollCreate.question?.trim() || "Untitled";
+      placeholder = `[Poll] ${question}`;
+    } else if (pollVote) {
+      placeholder = "[Poll vote]";
+    } else if (pollTerminate) {
+      placeholder = "[Poll closed]";
     }
 
     const bodyText = messageText || placeholder || quoteText;
@@ -1030,8 +1113,11 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
       mediaDimension,
       mediaDimensions,
       untrustedContext:
-        stickerContext.length > 0 || linkPreviewContext.length > 0 || contactContext.length > 0
-          ? [...stickerContext, ...linkPreviewContext, ...contactContext]
+        stickerContext.length > 0 ||
+        linkPreviewContext.length > 0 ||
+        contactContext.length > 0 ||
+        pollContext.length > 0
+          ? [...stickerContext, ...linkPreviewContext, ...contactContext, ...pollContext]
           : undefined,
       replyToId: quoteReplyId,
       replyToBody: quoteText || undefined,

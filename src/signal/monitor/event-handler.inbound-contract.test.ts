@@ -50,7 +50,9 @@ function createTestHandler(overrides: Partial<SignalEventHandlerDeps> = {}) {
     deliverReplies: async () => {},
     resolveSignalReactionTargets: () => [],
     // oxlint-disable-next-line typescript/no-explicit-any
-    isSignalReactionMessage: () => false as any,
+    isSignalReactionMessage: (
+      _reaction,
+    ): _reaction is import("./event-handler.types.js").SignalReactionMessage => false,
     shouldEmitSignalReactionNotification: () => false,
     buildSignalReactionSystemEventText: () => "reaction",
     ...overrides,
@@ -604,7 +606,9 @@ describe("signal createSignalEventHandler inbound contract", () => {
       deliverReplies: async () => {},
       resolveSignalReactionTargets: () => [],
       // oxlint-disable-next-line typescript/no-explicit-any
-      isSignalReactionMessage: () => false as any,
+      isSignalReactionMessage: (
+        _reaction,
+      ): _reaction is import("./event-handler.types.js").SignalReactionMessage => false,
       shouldEmitSignalReactionNotification: () => false,
       buildSignalReactionSystemEventText: () => "reaction",
     });

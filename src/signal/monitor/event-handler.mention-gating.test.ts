@@ -23,6 +23,8 @@ function createBaseDeps(overrides: Record<string, unknown> = {}) {
   return {
     // oxlint-disable-next-line typescript/no-explicit-any
     runtime: { log: () => {}, error: () => {} } as any,
+    // oxlint-disable-next-line typescript/no-explicit-any
+    cfg: { messages: { inbound: { debounceMs: 0 } } } as any,
     baseUrl: "http://localhost",
     accountId: "default",
     historyLimit: 5,
@@ -44,7 +46,9 @@ function createBaseDeps(overrides: Record<string, unknown> = {}) {
     deliverReplies: async () => {},
     resolveSignalReactionTargets: () => [],
     // oxlint-disable-next-line typescript/no-explicit-any
-    isSignalReactionMessage: () => false as any,
+    isSignalReactionMessage: (
+      _reaction: unknown,
+    ): _reaction is import("./event-handler.types.js").SignalReactionMessage => false,
     shouldEmitSignalReactionNotification: () => false,
     buildSignalReactionSystemEventText: () => "reaction",
     ...overrides,
@@ -118,7 +122,7 @@ describe("signal mention gating", () => {
 
     await handler(makeGroupEvent({ message: "hey @bot what's up" }));
     expect(capturedCtx).toBeTruthy();
-    expect(capturedCtx?.WasMentioned).toBe(true);
+    expect((capturedCtx as MsgContext | undefined)?.WasMentioned).toBe(true);
   });
 
   it("sets WasMentioned=false for group messages without mention when requireMention is off", async () => {
@@ -134,7 +138,7 @@ describe("signal mention gating", () => {
 
     await handler(makeGroupEvent({ message: "hello everyone" }));
     expect(capturedCtx).toBeTruthy();
-    expect(capturedCtx?.WasMentioned).toBe(false);
+    expect((capturedCtx as MsgContext | undefined)?.WasMentioned).toBe(false);
   });
 
   it("records pending history for skipped group messages", async () => {
@@ -266,7 +270,7 @@ describe("signal mention gating", () => {
     );
 
     expect(capturedCtx).toBeTruthy();
-    const body = String(capturedCtx?.Body ?? "");
+    const body = String((capturedCtx as MsgContext | undefined)?.Body ?? "");
     expect(body).toContain("@123e4567 hi @+15550002222");
     expect(body).not.toContain(placeholder);
   });
@@ -294,7 +298,7 @@ describe("signal mention gating", () => {
     );
 
     expect(capturedCtx).toBeTruthy();
-    expect(String(capturedCtx?.Body ?? "")).toContain("@123e4567");
-    expect(capturedCtx?.WasMentioned).toBe(true);
+    expect(String((capturedCtx as MsgContext | undefined)?.Body ?? "")).toContain("@123e4567");
+    expect((capturedCtx as MsgContext | undefined)?.WasMentioned).toBe(true);
   });
 });

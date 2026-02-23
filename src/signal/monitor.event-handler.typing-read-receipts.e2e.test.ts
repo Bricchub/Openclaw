@@ -16,10 +16,9 @@ vi.mock("./send.js", () => ({
 }));
 
 vi.mock("../auto-reply/dispatch.js", () => ({
-  dispatchInboundMessage: (...args: unknown[]) => dispatchInboundMessageMock(...args),
-  dispatchInboundMessageWithDispatcher: (...args: unknown[]) => dispatchInboundMessageMock(...args),
-  dispatchInboundMessageWithBufferedDispatcher: (...args: unknown[]) =>
-    dispatchInboundMessageMock(...args),
+  dispatchInboundMessage: dispatchInboundMessageMock,
+  dispatchInboundMessageWithDispatcher: dispatchInboundMessageMock,
+  dispatchInboundMessageWithBufferedDispatcher: dispatchInboundMessageMock,
 }));
 
 vi.mock("../pairing/pairing-store.js", () => ({
@@ -68,7 +67,9 @@ describe("signal event handler typing + read receipts", () => {
       deliverReplies: async () => {},
       resolveSignalReactionTargets: () => [],
       // oxlint-disable-next-line typescript/no-explicit-any
-      isSignalReactionMessage: () => false as any,
+      isSignalReactionMessage: (
+        _reaction,
+      ): _reaction is import("./monitor/event-handler.types.js").SignalReactionMessage => false,
       shouldEmitSignalReactionNotification: () => false,
       buildSignalReactionSystemEventText: () => "reaction",
     });

@@ -10,7 +10,7 @@ vi.mock("../auto-reply/dispatch.js", () => ({
 }));
 
 vi.mock("../pairing/pairing-store.js", () => ({
-  readChannelAllowFromStore: (...args: unknown[]) => readAllowFromMock(...args),
+  readChannelAllowFromStore: readAllowFromMock,
   upsertChannelPairingRequest: vi.fn(),
 }));
 
@@ -66,7 +66,9 @@ describe("signal event handler sender prefix", () => {
       fetchAttachment: async () => null,
       deliverReplies: async () => undefined,
       resolveSignalReactionTargets: () => [],
-      isSignalReactionMessage: () => false,
+      isSignalReactionMessage: (
+        _reaction,
+      ): _reaction is import("./monitor/event-handler.types.js").SignalReactionMessage => false,
       shouldEmitSignalReactionNotification: () => false,
       buildSignalReactionSystemEventText: () => "",
     });
