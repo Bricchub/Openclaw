@@ -686,7 +686,9 @@ export async function runCronIsolatedAgentTurn(params: {
     // session and requires an active session to relay the message).
     // See: https://github.com/openclaw/openclaw/issues/23969
     const hasExplicitDeliveryTarget =
-      Boolean(resolvedDelivery.channel) && Boolean(resolvedDelivery.to);
+      resolvedDelivery.mode === "explicit" &&
+      Boolean(resolvedDelivery.channel) &&
+      Boolean(resolvedDelivery.to);
     const useDirectDelivery =
       deliveryPayloadHasStructuredContent ||
       resolvedDelivery.threadId != null ||
