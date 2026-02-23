@@ -18,10 +18,9 @@ if str(SCRIPT_DIR) not in sys.path:
 
 fake_quick_validate = types.ModuleType("quick_validate")
 fake_quick_validate.validate_skill = lambda _path: (True, "Skill is valid!")
-sys.modules["quick_validate"] = fake_quick_validate
-
-import package_skill as package_skill_module
-from package_skill import package_skill
+with patch.dict(sys.modules, {"quick_validate": fake_quick_validate}):
+    import package_skill as package_skill_module
+    from package_skill import package_skill
 
 
 class TestPackageSkillSecurity(TestCase):
