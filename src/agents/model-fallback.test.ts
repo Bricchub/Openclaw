@@ -348,10 +348,10 @@ describe("runWithModelFallback", () => {
     expect(result.attempts[0]?.reason).toBe("rate_limit");
   });
 
-  it("propagates disabled reason when all profiles are unavailable", async () => {
-    const provider = `disabled-test-${crypto.randomUUID()}`;
+  it("keeps provider/model prefixes for provider-cooldown skips in final error summaries", async () => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-auth-"));
+    const provider = `cooldown-summary-${crypto.randomUUID()}`;
     const profileId = `${provider}:default`;
-    const now = Date.now();
 
     const store: AuthProfileStore = {
       version: AUTH_STORE_VERSION,
@@ -364,31 +364,44 @@ describe("runWithModelFallback", () => {
       },
       usageStats: {
         [profileId]: {
-          disabledUntil: now + 5 * 60_000,
-          disabledReason: "billing",
-          failureCounts: { rate_limit: 4 },
+          cooldownUntil: Date.now() + 10 * 60_000,
         },
       },
     };
 
-    const cfg = makeProviderFallbackCfg(provider);
-    const run = vi.fn().mockImplementation(async (providerId, modelId) => {
-      if (providerId === "fallback") {
-        return "ok";
-      }
-      throw new Error(`unexpected provider: ${providerId}/${modelId}`);
-    });
+    saveAuthProfileStore(store, tempDir);
 
-    const result = await runWithStoredAuth({
-      cfg,
-      store,
-      provider,
-      run,
+    const cfg = makeCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: `${provider}/m1`,
+            fallbacks: [`${provider}/m2`, `${provider}/m3`],
+          },
+        },
+      },
     });
+    const run = vi.fn().mockRejectedValue(new Error("should not execute run()"));
 
-    expect(result.result).toBe("ok");
-    expect(run.mock.calls).toEqual([["fallback", "ok-model"]]);
-    expect(result.attempts[0]?.reason).toBe("billing");
+    try {
+      const message = await runWithModelFallback({
+        cfg,
+        provider,
+        model: "m1",
+        agentDir: tempDir,
+        run,
+      })
+        .then(() => "")
+        .catch((err) => (err instanceof Error ? err.message : String(err)));
+      expect(message).toContain(`${provider}/m1:`);
+      expect(message).toContain(`${provider}/m2:`);
+      expect(message).toContain(`${provider}/m3:`);
+      expect(message).toContain("is in cooldown (all profiles unavailable)");
+      expect(message).toContain("(rate_limit)");
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
   });
 
   it("does not skip when any profile is available", async () => {
