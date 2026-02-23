@@ -114,7 +114,7 @@ describe("web media loading", () => {
     // Also keep it outside the OpenClaw temp root so default localRoots doesn't accidentally make all state readable.
     stateDirSnapshot = captureEnv(["OPENCLAW_STATE_DIR"]);
     process.env.OPENCLAW_STATE_DIR = path.join(
-      path.parse(os.tmpdir()).root,
+      path.parse(fixtureRoot).root,
       "var",
       "lib",
       "openclaw-media-state-test",
